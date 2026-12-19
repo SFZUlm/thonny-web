@@ -1,0 +1,11 @@
+services:
+  pico-ide:
+    build: .
+    container_name: pico-ide
+    restart: unless-stopped
+    ports:
+      - "8443:8443"
+    volumes:
+      - ./cert:/app/cert
+    # IP-Adresse bzw. Name des Schulservers eintragen, unter dem die Schüler die Seite öffnen:
+    command: ["--port", "8443", "--name", "192.168.1.82"]
