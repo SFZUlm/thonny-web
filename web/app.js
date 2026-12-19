@@ -1,5 +1,5 @@
 'use strict';
-/* Pico-IDE – Oberfläche im Stil von Thonny */
+/* Thonny-Web – Oberfläche im Stil von Thonny */
 
 const $ = s => document.querySelector(s);
 const pico = new Pico();
@@ -8,13 +8,10 @@ const store = {
   set(k, v) { try { localStorage.setItem('picoide.' + k, JSON.stringify(v)); } catch (e) {} },
 };
 
-const EXAMPLE = `from machine import Pin
-import time
+const EXAMPLE = `import time
 
-led = Pin("LED", Pin.OUT)
-
-for i in range(6):
-    led.toggle()
+for i in range(5):
+    print("Hallo", i)
     time.sleep(0.5)
 
 print("Fertig!")
@@ -29,10 +26,12 @@ function setStatus(msg, kind = '') {
 }
 function updateDevStatus() {
   const el = $('#status-dev');
-  if (!pico.connected) { el.textContent = 'MicroPython (Raspberry Pi Pico) · nicht verbunden'; el.className = ''; return; }
+  $('#files .dev').textContent = pico.connected ? pico.boardName : 'Board';
+  if (!pico.connected) { el.textContent = 'MicroPython · nicht verbunden'; el.className = ''; return; }
   const v = pico.info.version ? ' ' + pico.info.version : '';
-  const b = pico.info.board || 'Raspberry Pi Pico';
+  const b = pico.info.board || pico.boardName;
   el.textContent = `MicroPython${v} · ${b}`;
+  el.title = pico.rawPaste ? 'Übertragung mit Flusskontrolle (raw paste)' : '';
   el.className = 'ok';
 }
 
@@ -57,8 +56,8 @@ function termLine(s) { termWrite((lastChar === '\n' ? '' : '\r\n') + s); }
 const fitTerm = () => { try { fitAddon.fit(); } catch (e) {} };
 new ResizeObserver(fitTerm).observe($('#shell'));
 
-termWrite('\x1b[90mPico-IDE – MicroPython für den Raspberry Pi Pico im Browser.\r\n' +
-          'Pico per USB anschließen und auf „Verbinden“ klicken.\x1b[0m\r\n');
+termWrite('\x1b[90mThonny-Web – MicroPython im Browser für Raspberry Pi Pico, ESP32 und andere Boards.\r\n' +
+          'Board per USB anschließen und auf „Verbinden“ klicken.\x1b[0m\r\n');
 
 term.attachCustomKeyEventHandler(e => {
   if (e.type !== 'keydown') return true;
@@ -139,7 +138,7 @@ function activate(t) {
 }
 
 function tabTitle(t) {
-  if (t.loc === 'pico') return 'Raspberry Pi Pico: ' + t.path;
+  if (t.loc === 'pico') return pico.boardName + ': ' + t.path;
   if (t.loc === 'local') return 'Dieser Computer: ' + t.name;
   return 'Noch nicht gespeichert';
 }
@@ -262,18 +261,21 @@ const inputDialog = (title, html, value, okLabel = 'OK') =>
 
 let autoReconnect = false;
 
-async function connect() {
-  if (pico.connected) return;
+let connecting = false;
+async function connect(opts = {}) {
+  if (pico.connected || connecting) return;
+  if (opts instanceof Event) opts = {};
+  connecting = true;
   try {
-    setStatus('Verbinde …');
-    await pico.connect();
+    setStatus(opts.port ? 'Board wieder eingesteckt – verbinde …' : 'Verbinde …');
+    await pico.connect(opts);
     autoReconnect = true;
     setStatus('Verbunden', 'ok');
     refreshFiles();
   } catch (e) {
-    if (e && e.name === 'NotFoundError') setStatus('Kein Pico ausgewählt');
+    if (e && e.name === 'NotFoundError') setStatus('Kein Board ausgewählt');
     else { setStatus(e.message || String(e), 'err'); termLine('\x1b[31m' + (e.message || e) + '\x1b[0m\r\n'); }
-  }
+  } finally { connecting = false; }
   updateButtons();
 }
 async function disconnect() {
@@ -285,7 +287,7 @@ pico.addEventListener('connected', () => { updateDevStatus(); updateButtons(); }
 pico.addEventListener('info', updateDevStatus);
 pico.addEventListener('disconnected', () => {
   updateDevStatus(); updateButtons();
-  termLine('\x1b[90m[Verbindung zum Pico getrennt]\x1b[0m\r\n');
+  termLine('\x1b[90m[Verbindung zum Board getrennt]\x1b[0m\r\n');
   setStatus('Nicht verbunden');
   $('#files-list').innerHTML = '<li class="empty">Nicht verbunden</li>';
   $('#files-path').textContent = '';
@@ -293,7 +295,15 @@ pico.addEventListener('disconnected', () => {
 pico.addEventListener('busy', updateButtons);
 
 if ('serial' in navigator) {
-  navigator.serial.addEventListener('connect', () => { if (autoReconnect && !pico.connected) setTimeout(connect, 600); });
+  // Wiedereinstecken: automatisch neu verbinden
+  navigator.serial.addEventListener('connect', e => {
+    const port = e.target !== navigator.serial ? e.target : null;
+    if (autoReconnect && !pico.connected) setTimeout(() => connect({ port, allowPrompt: false }), 800);
+  });
+  // Abziehen: Verbindung sofort sauber schließen
+  navigator.serial.addEventListener('disconnect', e => {
+    if (pico.connected && e.target === pico.port) pico.disconnect();
+  });
 }
 
 function updateButtons() {
@@ -357,7 +367,7 @@ function errorHint(err) {
     [/IndentationError|unindent|unexpected indent|expected an indented block/i, 'Einrückung prüfen: Nach einer Zeile mit „:“ müssen die folgenden Zeilen eingerückt sein (4 Leerzeichen), und alle Zeilen eines Blocks gleich weit.'],
     [/^SyntaxError/, 'Syntaxfehler: In der markierten Zeile (oder kurz davor) stimmt die Schreibweise nicht. Häufig: fehlender Doppelpunkt, Klammer oder Anführungszeichen.'],
     [/^NameError: name '([^']+)'/, m => `Der Name „${m[1]}“ ist unbekannt. Tippfehler? Groß-/Kleinschreibung? Oder fehlt ein import bzw. eine Zuweisung davor?`],
-    [/^ImportError: no module named '([^']+)'/i, m => `Das Modul „${m[1]}“ gibt es auf dem Pico nicht. Schreibweise prüfen oder die Datei ${m[1]}.py auf den Pico laden.`],
+    [/^ImportError: no module named '([^']+)'/i, m => `Das Modul „${m[1]}“ gibt es auf dem Board nicht. Schreibweise prüfen oder die Datei ${m[1]}.py auf das Board laden.`],
     [/^AttributeError: '([^']+)' object has no attribute '([^']+)'/, m => `Ein ${m[1]}-Objekt kennt „${m[2]}“ nicht. Schreibweise prüfen.`],
     [/^TypeError: unsupported types for|can't convert|unsupported operand/, 'Typen passen nicht zusammen, z. B. Text + Zahl. Mit str(…) oder int(…) umwandeln.'],
     [/^TypeError/, 'Typfehler: Eine Funktion wurde mit falschen Werten oder falscher Anzahl von Werten aufgerufen.'],
@@ -365,7 +375,7 @@ function errorHint(err) {
     [/^ZeroDivisionError/, 'Division durch 0 ist nicht erlaubt.'],
     [/^IndexError/, 'Der Index liegt außerhalb der Liste. Indizes beginnen bei 0 und enden bei len(liste)-1.'],
     [/^OSError: \[Errno 2\]|ENOENT/, 'Datei nicht gefunden. Name und Ordner prüfen (Groß-/Kleinschreibung!).'],
-    [/^MemoryError/, 'Der Speicher des Pico ist voll. Große Listen/Texte vermeiden.'],
+    [/^MemoryError/, 'Der Speicher des Boards ist voll. Große Listen/Texte vermeiden.'],
   ];
   for (const [re, hint] of rules) {
     const m = last.match(re);
@@ -374,7 +384,7 @@ function errorHint(err) {
   return null;
 }
 
-/* ======================= Dateien auf dem Pico ======================= */
+/* ======================= Dateien auf dem Board ======================= */
 
 let curDir = '/';
 let selectedFile = null;
@@ -491,7 +501,7 @@ async function renameEntry(path) {
 }
 
 async function deleteEntry(path, isDir) {
-  const ok = await ask('Löschen?', `<p>${isDir ? 'Ordner' : 'Datei'} „${esc(path)}“ ${isDir ? 'mit gesamtem Inhalt ' : ''}wirklich vom Pico löschen?</p>`,
+  const ok = await ask('Löschen?', `<p>${isDir ? 'Ordner' : 'Datei'} „${esc(path)}“ ${isDir ? 'mit gesamtem Inhalt ' : ''}wirklich vom Board löschen?</p>`,
     [{ label: 'Abbrechen', value: null }, { label: 'Löschen', value: true, primary: true }]);
   if (!ok) return;
   try { await pico.remove(path, isDir); setStatus('Gelöscht: ' + path, 'ok'); refreshFiles(); }
@@ -512,7 +522,7 @@ $('#upload-input').addEventListener('change', async e => {
     const dest = joinPath(curDir, f.name);
     try {
       if (await pico.exists(dest)) {
-        const ok = await ask('Überschreiben?', `<p>„${esc(dest)}“ gibt es schon auf dem Pico. Überschreiben?</p>`,
+        const ok = await ask('Überschreiben?', `<p>„${esc(dest)}“ gibt es schon auf dem Board. Überschreiben?</p>`,
           [{ label: 'Überspringen', value: null }, { label: 'Überschreiben', value: true, primary: true }]);
         if (!ok) continue;
       }
@@ -554,18 +564,18 @@ async function save(t = active, forceAs = false) {
     const where = await ask('Speichern', '<p>Wohin soll die Datei gespeichert werden?</p>', [
       { label: 'Abbrechen', value: null },
       { label: 'Dieser Computer', value: 'local' },
-      { label: 'Raspberry Pi Pico', value: 'pico', primary: true, disabled: !pico.connected },
+      { label: pico.connected ? pico.boardName : 'Board', value: 'pico', primary: true, disabled: !pico.connected },
     ]);
     if (!where) return false;
     if (where === 'pico') {
       const suggested = joinPath(curDir, t.name !== '<unbenannt>' ? t.name.replace(/^.*\//, '') : 'main.py');
-      let path = await inputDialog('Auf dem Pico speichern',
-        '<p>Dateiname (mit Ordner). Tipp: <b>main.py</b> startet automatisch, sobald der Pico Strom bekommt.</p>', suggested, 'Speichern');
+      let path = await inputDialog('Auf dem Board speichern',
+        '<p>Dateiname (mit Ordner). Tipp: <b>main.py</b> startet automatisch, sobald das Board Strom bekommt.</p>', suggested, 'Speichern');
       if (!path) return false;
       if (!path.startsWith('/')) path = '/' + path;
       if (!/\.[a-z0-9]+$/i.test(path)) path += '.py';
       if (await pico.exists(path)) {
-        const ok = await ask('Überschreiben?', `<p>„${esc(path)}“ gibt es schon auf dem Pico. Überschreiben?</p>`,
+        const ok = await ask('Überschreiben?', `<p>„${esc(path)}“ gibt es schon auf dem Board. Überschreiben?</p>`,
           [{ label: 'Abbrechen', value: null }, { label: 'Überschreiben', value: true, primary: true }]);
         if (!ok) return false;
       }
@@ -593,7 +603,7 @@ async function save(t = active, forceAs = false) {
 async function saveToPico(t, path) {
   if (!pico.connected) { await connect(); if (!pico.connected) return false; }
   if (pico.running) { await info('Programm läuft', '<p>Bitte zuerst das laufende Programm stoppen.</p>'); return false; }
-  setStatus('Speichere auf dem Pico …');
+  setStatus('Speichere auf dem Board …');
   await pico.writeFile(path, t.doc.getValue());
   t.loc = 'pico'; t.path = path; t.name = baseName(path); t.handle = null;
   markSaved(t);
@@ -634,7 +644,7 @@ function setFont(n) {
 function showHelp() {
   info('Hilfe', `
   <table class="keys">
-    <tr><td>F5</td><td>Programm auf dem Pico ausführen</td></tr>
+    <tr><td>F5</td><td>Programm auf dem Board ausführen</td></tr>
     <tr><td>Strg+F2 / Strg+C in der Shell</td><td>Programm stoppen</td></tr>
     <tr><td>Strg+S</td><td>Speichern</td></tr>
     <tr><td>Strg+Umschalt+S</td><td>Speichern unter …</td></tr>
@@ -643,8 +653,8 @@ function showHelp() {
     <tr><td>Tab / Umschalt+Tab</td><td>Einrücken / Ausrücken</td></tr>
   </table>
   <p>Doppelklick auf eine Datei im Bereich „Dateien“ öffnet sie im Editor, Rechtsklick zeigt weitere Aktionen.</p>
-  <p><b>main.py</b> wird automatisch gestartet, wenn der Pico Strom bekommt.</p>
-  <p>Benötigt Chrome oder Edge am Computer. Thonny und andere Programme, die den Pico verwenden, vorher schließen.</p>`);
+  <p><b>main.py</b> wird automatisch gestartet, wenn das Board Strom bekommt.</p>
+  <p>Benötigt Chrome oder Edge am Computer. Thonny und andere Programme, die das Board verwenden, vorher schließen.</p>`);
 }
 
 $('#btn-new').onclick = newFile;
@@ -664,6 +674,7 @@ $('#more-menu').addEventListener('click', e => {
   ({
     saveas: () => save(active, true),
     download: () => saveBlob(active.doc.getValue(), active.name !== '<unbenannt>' ? active.name : 'programm.py'),
+    anydevice: () => pico.connected ? setStatus('Bitte zuerst trennen') : connect({ anyDevice: true }),
     softreset: () => pico.connected ? pico.softReboot().then(() => setTimeout(refreshFiles, 1500)).catch(err => setStatus(err.message, 'err')) : setStatus('Nicht verbunden'),
     clearshell: () => { term.clear(); },
     fontup: () => setFont(fontSize + 1),
@@ -730,7 +741,7 @@ window.addEventListener('beforeunload', e => {
 
   const warn = [];
   if (!window.isSecureContext) {
-    warn.push('Diese Seite ist nicht über HTTPS geöffnet. Der Browser erlaubt den USB-Zugriff auf den Pico (Web Serial) nur über HTTPS oder über localhost.');
+    warn.push('Diese Seite ist nicht über HTTPS geöffnet. Der Browser erlaubt den USB-Zugriff auf das Board (Web Serial) nur über HTTPS oder über localhost.');
   } else if (!('serial' in navigator)) {
     warn.push('Dieser Browser unterstützt kein Web Serial. Bitte Google Chrome oder Microsoft Edge am Computer verwenden (nicht Firefox, Safari oder iPad).');
   }

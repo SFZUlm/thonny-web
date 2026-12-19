@@ -1,6 +1,6 @@
 'use strict';
 /*
- * Pico – Verbindung zu einem Raspberry Pi Pico mit MicroPython über Web Serial.
+ * Thonny-Web – Verbindung zu einem MicroPython-Board (Raspberry Pi Pico, ESP32 …) über Web Serial.
  * Spricht dieselben Protokolle wie Thonny/mpremote: die normale REPL (">>> ")
  * und die "raw REPL" (Strg+A) für das Ausführen von Code und für Dateizugriffe.
  */
@@ -8,6 +8,19 @@
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const utf8 = new TextEncoder();
 const RAW_BANNER = 'raw REPL; CTRL-B to exit\r\n>';
+
+// USB-Hersteller-IDs typischer MicroPython-Boards
+const USB_FILTERS = [
+  { usbVendorId: 0x2E8A },  // Raspberry Pi (Pico, Pico W, Pico 2)
+  { usbVendorId: 0x303A },  // Espressif (ESP32-S2/S3/C3/C6 mit eigenem USB)
+  { usbVendorId: 0x10C4 },  // Silicon Labs CP210x (viele ESP32-Boards)
+  { usbVendorId: 0x1A86 },  // WCH CH340/CH343/CH9102 (viele ESP32-Boards)
+  { usbVendorId: 0x0403 },  // FTDI
+];
+const isKnownBoard = info => USB_FILTERS.some(f => f.usbVendorId === info.usbVendorId);
+const sameDevice = (a, b) => (b && a.usbVendorId === b.usbVendorId && a.usbProductId === b.usbProductId) ? 1 : 0;
+function loadLastDevice() { try { return JSON.parse(localStorage.getItem('thonnyweb.lastDevice')); } catch (e) { return null; } }
+function saveLastDevice(info) { try { localStorage.setItem('thonnyweb.lastDevice', JSON.stringify({ usbVendorId: info.usbVendorId, usbProductId: info.usbProductId })); } catch (e) {} }
 
 function pyStr(s) { return JSON.stringify(s); } // JSON-Strings sind gültige Python-Strings
 
@@ -43,45 +56,100 @@ class Pico extends EventTarget {
 
   /* ---------------- Verbindung ---------------- */
 
-  async connect() {
+  /** Port öffnen, mit Wiederholungen (unter Linux blockiert ModemManager neue Geräte oft kurz). */
+  async _openPort(port, tries = 6) {
+    let last = null;
+    for (let i = 0; i < tries; i++) {
+      try { await port.open({ baudRate: 115200, bufferSize: 65536 }); return true; }
+      catch (e) {
+        last = e;
+        if (e && e.name === 'InvalidStateError') { try { await port.close(); } catch (_) {} }
+        await sleep(300 + i * 200);
+      }
+    }
+    console.warn('Port öffnen fehlgeschlagen', last);
+    return false;
+  }
+
+  /**
+   * Verbinden. options.anyDevice: Geräteauswahl ohne Filter (für unbekannte USB-Chips).
+   * options.port: bestimmter Port (z. B. nach dem Wiedereinstecken), options.allowPrompt: Auswahlfenster erlaubt.
+   */
+  async connect({ anyDevice = false, port: preferred = null, allowPrompt = true } = {}) {
     if (!('serial' in navigator)) throw new Error('Dieser Browser unterstützt Web Serial nicht (Chrome oder Edge verwenden).');
+    const last = loadLastDevice();
+    const known = p => { try { return isKnownBoard(p.getInfo()); } catch (e) { return false; } };
+    let candidates = [];
+    if (preferred) candidates.push(preferred);
+    if (!anyDevice) {
+      try {
+        const ports = (await navigator.serial.getPorts()).filter(known);
+        // zuletzt benutztes Board zuerst
+        ports.sort((a, b) => sameDevice(b.getInfo(), last) - sameDevice(a.getInfo(), last));
+        for (const p of ports) if (!candidates.includes(p)) candidates.push(p);
+      } catch (e) { /* ignorieren */ }
+    }
     let port = null;
-    try {
-      const known = await navigator.serial.getPorts();
-      port = known.find(p => { const i = p.getInfo(); return i.usbVendorId === 0x2E8A; }) || null;
-    } catch (e) { /* ignorieren */ }
+    for (const p of candidates) if (await this._openPort(p, candidates.length > 1 ? 3 : 6)) { port = p; break; }
     if (!port) {
-      port = await navigator.serial.requestPort({ filters: [{ usbVendorId: 0x2E8A }] });
+      if (!allowPrompt) throw new Error('Das Board wurde wieder eingesteckt, ließ sich aber nicht öffnen. Bitte auf „Verbinden“ klicken.');
+      const p = await navigator.serial.requestPort(anyDevice ? {} : { filters: USB_FILTERS });
+      if (await this._openPort(p)) port = p;
     }
-    try {
-      await port.open({ baudRate: 115200, bufferSize: 65536 });
-    } catch (e) {
-      throw new Error('Der Pico konnte nicht geöffnet werden. Ist er noch in einem anderen Programm (z. B. Thonny oder einem anderen Tab) verbunden?');
+    if (!port) throw new Error('Das Board konnte nicht geöffnet werden. Ist es noch in einem anderen Programm (z. B. Thonny oder einem anderen Tab) verbunden?');
+
+    const usb = port.getInfo ? port.getInfo() : {};
+    this.native = usb.usbVendorId === 0x2E8A;          // Pico: echtes USB, keine Reset-Leitungen
+    // ESP32 & Co.: DTR/RTS lösen über die Auto-Reset-Schaltung Reset bzw. Flash-Modus aus.
+    // Beide aus = Board läuft normal (ggf. einmaliger normaler Neustart).
+    if (!this.native && port.setSignals) {
+      try { await port.setSignals({ dataTerminalReady: false, requestToSend: false }); } catch (e) {}
     }
+    saveLastDevice(usb);
     this.port = port;
+    this.rawPaste = null;                              // unbekannt, wird beim ersten Mal geprüft
+    this.info = { version: '', board: '' };
     this.decoder = new TextDecoder('utf-8');
     this.writer = port.writable.getWriter();
-    this.mode = 'terminal';
+    this.mode = 'capture';
+    this.cap = '';
     this._readLoop();
     this.dispatchEvent(new Event('connected'));
 
     await this.exclusive(async () => {
+      if (!this.native) await sleep(900);              // falls das Board gerade neu startet
       // laufendes Programm (z. B. main.py) unterbrechen und Begrüßung holen
       this.mode = 'capture';
-      await this.write('\r\x03');
-      await sleep(80);
-      await this.write('\x03');
-      await sleep(150);
-      this.cap = '';
-      await this.write('\x02'); // Strg+B: normale REPL, gibt Banner aus
-      let banner = '';
-      try { banner = await this.waitFor('>>> ', 3000); } catch (e) { banner = this.cap; }
-      const m = banner.match(/MicroPython\s+(v[^\s;,]+)[^;]*;\s*([^\r\n]+)/);
-      if (m) this.info = { version: m[1], board: m[2].trim() };
-      this._emit('output', banner.replace(/^[\r\n]+/, '') + '>>> ');
+      for (let attempt = 0; attempt < 2; attempt++) {
+        await this.write('\r\x03');
+        await sleep(80);
+        await this.write('\x03');
+        await sleep(150);
+        this.cap = '';
+        await this.write('\x02'); // Strg+B: normale REPL, gibt Banner aus
+        let banner = '';
+        try { banner = await this.waitFor('>>> ', 3000); }
+        catch (e) { if (attempt === 0) continue; banner = this.cap; }
+        const at = banner.lastIndexOf('MicroPython');   // Startmeldungen/Bootloader-Zeichen davor ausblenden
+        if (at >= 0) banner = banner.slice(at);
+        const m = banner.match(/MicroPython\s+(v[^\s;,]+)[^;]*;\s*([^\r\n]+)/);
+        if (m) this.info = { version: m[1], board: m[2].trim() };
+        this._emit('output', banner.replace(/^[\r\n]+/, '') + '>>> ');
+        break;
+      }
       this.mode = 'terminal';
     }).catch(() => { this.mode = 'terminal'; });
     this.dispatchEvent(new Event('info'));
+  }
+
+  /** Kurzer Name des Boards für die Oberfläche */
+  get boardName() {
+    const b = this.info.board || '';
+    if (/pico/i.test(b)) return /pico\s*2\b/i.test(b) ? 'Raspberry Pi Pico 2' : (/pico\s*w\b/i.test(b) ? 'Raspberry Pi Pico W' : 'Raspberry Pi Pico');
+    const chip = b.match(/with\s+(\S+)\s*$/i);
+    if (chip) return chip[1].replace(/^ESP32(S2|S3|C3|C6)$/i, 'ESP32-$1');
+    if (b) return b;
+    return 'Mikrocontroller';
   }
 
   async disconnect() {
@@ -95,6 +163,8 @@ class Pico extends EventTarget {
   }
 
   _lost() {
+    this.byteSink = null;
+    this._flush = null;
     this.port = null;
     this.writer = null;
     this.busy = false;
@@ -113,7 +183,10 @@ class Pico extends EventTarget {
         for (;;) {
           const { value, done } = await this.reader.read();
           if (done) break;
-          if (value && value.length) this._onData(this.decoder.decode(value, { stream: true }));
+          if (value && value.length) {
+            if (this.byteSink) this.byteSink(value);
+            else this._onData(this.decoder.decode(value, { stream: true }));
+          }
         }
       } catch (e) {
         console.warn('Lesefehler', e);
@@ -156,7 +229,7 @@ class Pico extends EventTarget {
       const w = { token, res, rej };
       w.t = setTimeout(() => {
         this.waiters = this.waiters.filter(x => x !== w);
-        rej(new Error('Der Pico antwortet nicht (Zeitüberschreitung).'));
+        rej(new Error('Das Board antwortet nicht (Zeitüberschreitung).'));
       }, ms);
       this.waiters.push(w);
       this._checkWaiters();
@@ -179,7 +252,7 @@ class Pico extends EventTarget {
   /** Operationen nacheinander ausführen (nie zwei gleichzeitig auf der Leitung). */
   exclusive(fn) {
     const run = async () => {
-      if (!this.connected) throw new Error('Kein Pico verbunden.');
+      if (!this.connected) throw new Error('Kein Board verbunden.');
       this.busy = true;
       this.dispatchEvent(new Event('busy'));
       try { return await fn(); }
@@ -231,12 +304,95 @@ class Pico extends EventTarget {
     await this.write('\x04');
   }
 
+  /**
+   * Raw-Paste-Modus (MicroPython ≥ 1.14): Code mit Flusskontrolle senden, damit bei Boards mit
+   * USB-Seriell-Chip (z. B. ESP32) keine Zeichen verloren gehen. Rückgabe: true = gesendet,
+   * false = nicht unterstützt (raw REPL wartet dann auf normale Eingabe).
+   */
+  async _rawPasteSend(code) {
+    const data = utf8.encode(code);
+    const q = [];
+    const pending = [];
+    let wake = null, buffering = false;
+    this.byteSink = bytes => {
+      if (buffering) { pending.push(bytes); return; }
+      for (const b of bytes) q.push(b);
+      if (wake) { const w = wake; wake = null; w(); }
+    };
+    const next = ms => new Promise((res, rej) => {
+      if (q.length) return res(q.shift());
+      const t = setTimeout(() => { wake = null; rej(new Error('Das Board antwortet nicht (Zeitüberschreitung).')); }, ms);
+      wake = () => { clearTimeout(t); res(q.shift()); };
+    });
+    const toText = () => {                // Bytes zurück an die normale Textverarbeitung
+      this.byteSink = null;
+      const rest = Uint8Array.from(q.splice(0));
+      if (rest.length) this._onData(this.decoder.decode(rest, { stream: true }));
+    };
+    try {
+      await this.write(new Uint8Array([0x05, 0x41, 0x01]));   // Strg+E 'A' 0x01
+      let a = -1, b = -1;
+      try { a = await next(1000); b = await next(1000); } catch (e) {}
+      if (a === 0x52 && b === 0x00) { toText(); return false; }  // 'R\0': nicht unterstützt
+      if (a !== 0x52 || b !== 0x01) {                            // sehr alte Firmware
+        toText();
+        await sleep(100);
+        await this._enterRaw();
+        return false;
+      }
+      const win = (await next(2000)) | ((await next(2000)) << 8);
+      let remaining = win, i = 0;
+      while (i < data.length) {
+        while (q.length || remaining <= 0) {
+          const c = await next(10000);
+          if (c === 0x01) remaining += win;
+          else if (c === 0x04) {                               // Board bricht ab
+            await this.write(new Uint8Array([0x04]));
+            buffering = true; pending.unshift(Uint8Array.from(q.splice(0)));
+            this._flush = () => this._flushPending(pending);
+            return true;
+          }
+        }
+        const n = Math.min(remaining, data.length - i, 1024);
+        await this.write(data.subarray(i, i + n));
+        i += n; remaining -= n;
+      }
+      await this.write(new Uint8Array([0x04]));                // Ende der Daten
+      for (;;) { const c = await next(10000); if (c === 0x04) break; }
+      buffering = true;
+      pending.unshift(Uint8Array.from(q.splice(0)));
+      this._flush = () => this._flushPending(pending);
+      return true;
+    } catch (e) {
+      this.byteSink = null;
+      throw e;
+    }
+  }
+
+  _flushPending(pending) {
+    this.byteSink = null;
+    this._flush = null;
+    for (const p of pending) if (p.length) this._onData(this.decoder.decode(p, { stream: true }));
+  }
+  _flushBytes() { if (this._flush) this._flush(); }
+
+  /** Code senden – mit Raw-Paste, wenn das Board es kann. 'paste' = Ausgabe folgt direkt, 'raw' = erst "OK". */
+  async _sendAuto(code) {
+    if (this.rawPaste !== false) {
+      if (await this._rawPasteSend(code)) { this.rawPaste = true; return 'paste'; }
+      this.rawPaste = false;
+      this.cap = '';
+    }
+    await this._sendCode(code);
+    return 'raw';
+  }
+
   /** Code in der raw REPL ausführen und Ausgabe einsammeln. */
   async _exec(code, timeout = 10000) {
     this.mode = 'capture';
     this.cap = '';
-    await this._sendCode(code);
-    await this.waitFor('OK', 3000);
+    if ((await this._sendAuto(code)) === 'raw') await this.waitFor('OK', 3000);
+    else this._flushBytes();
     const out = await this.waitFor('\x04', timeout);
     const err = await this.waitFor('\x04', 3000);
     await this.waitFor('>', 3000);
@@ -272,10 +428,10 @@ class Pico extends EventTarget {
       this.cap = '';
       let error = '';
       await new Promise((resolve, reject) => {
-        let phase = 'ok', buf = '';
-        this.mode = text => {
-          buf += text;
+        let phase = 'wait', buf = '';
+        const step = () => {
           for (;;) {
+            if (phase === 'wait') return;
             if (phase === 'ok') {
               const i = buf.indexOf('OK'); if (i < 0) return;
               buf = buf.slice(i + 2); phase = 'out';
@@ -296,9 +452,15 @@ class Pico extends EventTarget {
             }
           }
         };
+        this.mode = text => { buf += text; step(); };
         const onLost = () => reject(new Error('Verbindung getrennt'));
         this.addEventListener('disconnected', onLost, { once: true });
-        this._sendCode(code).catch(reject);
+        this._sendAuto(code).then(how => {
+          if (how === 'raw') phase = 'ok';
+          else { phase = 'out'; this.running = true; this.dispatchEvent(new Event('busy')); }
+          this._flushBytes();
+          step();
+        }).catch(reject);
       });
       if (error) this._emit('error', error);
       let vars = null;
@@ -437,7 +599,7 @@ function cleanError(err) {
   const last = lines[lines.length - 1] || err;
   if (/ENOENT|Errno 2\b/.test(last)) return 'Datei oder Ordner nicht gefunden.';
   if (/EEXIST|Errno 17\b/.test(last)) return 'Existiert bereits.';
-  if (/ENOSPC|Errno 28\b/.test(last)) return 'Kein Speicherplatz mehr auf dem Pico.';
+  if (/ENOSPC|Errno 28\b/.test(last)) return 'Kein Speicherplatz mehr auf dem Board.';
   if (/EACCES|EPERM/.test(last)) return 'Keine Berechtigung.';
   return last;
 }

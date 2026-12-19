@@ -1,11 +1,14 @@
-# Pico-IDE – MicroPython für den Raspberry Pi Pico im Browser
+# Thonny-Web – MicroPython im Browser
 
-Eine Web-IDE im Stil von Thonny. Sie läuft zentral auf einem lokael Server, programmiert wird aber
-der Pico, der **am Rechner der Schülerin oder des Schülers** steckt. Die Verbindung läuft über
-**Web Serial** direkt aus dem Browser. Der Server liefert nur die Webseite aus und sieht den Pico nie.
+Eine Web-IDE im Stil von Thonny für **Raspberry Pi Pico, ESP32** und andere MicroPython-Boards. Sie
+läuft zentral auf einem lokalen Server, programmiert wird aber das Board, das **am Rechner der Schülerin
+oder des Schülers** steckt. Die Verbindung läuft über **Web Serial** direkt aus dem Browser. Der Server
+liefert nur die Webseite aus und sieht das Board nie.
+
+Thonny-Web ist ein eigenständiges Projekt und kein offizieller Teil von [Thonny](https://thonny.org).
 
 ```
- Schulserver (server.py)  ──HTTPS──►  Browser (Chrome/Edge)  ──USB──►  Raspberry Pi Pico
+ Schulserver (server.py)  ──HTTPS──►  Browser (Chrome/Edge)  ──USB──►  Pico / ESP32
    liefert nur Dateien aus             Editor, Shell, Dateien            MicroPython
 ```
 
@@ -16,9 +19,9 @@ der Pico, der **am Rechner der Schülerin oder des Schülers** steckt. Die Verbi
   Die Ausgabe erscheint live in der Shell, `input()` funktioniert, **Stopp** bzw. Strg+C unterbricht.
 - Fehlermeldungen in Rot, die Fehlerzeile wird im Editor markiert, dazu ein kurzer **deutscher Hinweis**
   (z. B. bei Einrückungs-, Syntax- oder Namensfehlern)
-- **Shell/REPL**: direkt Befehle auf dem Pico eingeben, auch mehrzeiliges Einfügen
+- **Shell/REPL**: direkt Befehle auf dem Board eingeben, auch mehrzeiliges Einfügen
 - **Variablen** nach dem Programmlauf
-- **Dateien auf dem Pico**: anzeigen, öffnen (Doppelklick), speichern (z. B. als `main.py`), hochladen,
+- **Dateien auf dem Board**: anzeigen, öffnen (Doppelklick), speichern (z. B. als `main.py`), hochladen,
   herunterladen, umbenennen, löschen, Ordner anlegen (Rechtsklick)
 - Dateien vom eigenen Computer öffnen und dort speichern
 - Offene Tabs bleiben im Browser erhalten, auch nach dem Neuladen der Seite
@@ -30,15 +33,15 @@ Nicht enthalten (im Gegensatz zu Thonny): Debugger, Plotter, Firmware-Installati
 
 - **Google Chrome oder Microsoft Edge** (ab Version 89) unter Windows, macOS, Linux oder ChromeOS.
   Firefox, Safari, iPads und Handys unterstützen Web Serial **nicht**.
-- MicroPython muss auf dem Pico installiert sein (wie bei Thonny).
-- Thonny und andere Programme, die den Pico verwenden, müssen geschlossen sein. Es darf immer nur
-  ein Programm bzw. Browser-Tab mit dem Pico verbunden sein.
+- MicroPython muss auf dem Board installiert sein (wie bei Thonny).
+- Thonny und andere Programme, die das Board verwenden, müssen geschlossen sein. Es darf immer nur
+  ein Programm bzw. Browser-Tab mit dem Board verbunden sein.
 - Unter Linux braucht der Benutzer Zugriff auf die serielle Schnittstelle (Gruppe `dialout`).
 
 ## Wichtig: HTTPS
 
 Browser erlauben Web Serial nur auf Seiten mit **HTTPS** oder auf `http://localhost`. Über
-`http://192.168.x.x` ist der Pico-Zugriff gesperrt. Dafür gibt es drei Lösungen:
+`http://192.168.x.x` ist der USB-Zugriff gesperrt. Dafür gibt es drei Lösungen:
 
 1. **Selbstsigniertes Zertifikat (Standard von `server.py`)**: Beim ersten Start wird ein Zertifikat
    erzeugt. Damit der Browser nicht warnt, sollte das Zertifikat (`cert/cert.pem`) auf den Schulrechnern
@@ -84,31 +87,54 @@ Webserver ausliefern (nginx, Apache, IServ-Webspace …), solange HTTPS aktiv is
 
 | Taste | Funktion |
 |---|---|
-| F5 | Programm auf dem Pico ausführen |
+| F5 | Programm auf dem Board ausführen |
 | Strg+F2 oder Strg+C in der Shell | Programm stoppen |
 | Strg+S / Strg+Umschalt+S | Speichern / Speichern unter |
 | Strg+O | Datei vom Computer öffnen |
 | Strg+/ | Zeilen aus- und einkommentieren |
 | Tab / Umschalt+Tab | Einrücken / Ausrücken |
 
-Beim ersten Klick auf **Verbinden** fragt der Browser, welches Gerät verwendet werden soll. Dort den
-„Board in FS mode“ bzw. Pico-Eintrag auswählen. Danach verbindet sich die Seite automatisch wieder,
-wenn der Pico neu eingesteckt wird.
+Beim ersten Klick auf **Verbinden** fragt der Browser, welches Gerät verwendet werden soll. Beim Pico
+heißt der Eintrag „Board in FS mode“, beim ESP32 meist „CP2102“, „USB Serial“ oder „USB JTAG/serial
+debug unit“. Danach verbindet sich die Seite automatisch wieder, wenn das Board neu eingesteckt wird.
 
-**main.py** startet automatisch, sobald der Pico Strom bekommt (wie bei Thonny). Beim Verbinden wird ein
+**main.py** startet automatisch, sobald das Board Strom bekommt (wie bei Thonny). Beim Verbinden wird ein
 laufendes `main.py` unterbrochen.
+
+## Unterstützte Boards
+
+In der Geräteauswahl erscheinen Boards mit diesen USB-Chips:
+
+| Board / USB-Chip | USB-Hersteller-ID |
+|---|---|
+| Raspberry Pi Pico, Pico W, Pico 2 | `2E8A` |
+| ESP32-S2/S3/C3/C6 mit eigenem USB-Anschluss | `303A` |
+| ESP32-Boards mit Silicon Labs CP210x | `10C4` |
+| ESP32-Boards mit WCH CH340/CH343/CH9102 | `1A86` |
+| Boards mit FTDI-Chip | `0403` |
+
+Ein Board mit einem anderen Chip lässt sich über **⋯ → Mit anderem USB-Gerät verbinden …** auswählen.
+
+Besonderheiten beim ESP32:
+
+- Viele ESP32-Boards starten beim Verbinden einmal neu (Auto-Reset-Schaltung an DTR/RTS). Thonny-Web
+  setzt beide Leitungen auf „aus“, damit das Board normal läuft und nicht im Flash-Modus landet.
+- Unter Windows brauchen CH340- und CP210x-Chips eventuell einen Treiber des Herstellers.
+- Code und Dateien werden im „raw paste mode“ mit Flusskontrolle übertragen (MicroPython ab 1.14),
+  damit über den USB-Seriell-Chip keine Zeichen verloren gehen. Ältere Firmware wird erkannt und ohne
+  diesen Modus angesprochen.
 
 ## Technik
 
-- `web/pico.js`: Kommunikation mit MicroPython über die normale REPL und die „raw REPL“ (Strg+A),
-  wie bei Thonny und mpremote. Dateien werden hex-codiert übertragen, deshalb funktionieren Umlaute
+- `web/pico.js`: Kommunikation mit MicroPython über die normale REPL, die „raw REPL“ (Strg+A) und
+  den „raw paste mode“ mit Flusskontrolle, wie bei Thonny und mpremote. Dateien werden hex-codiert übertragen, deshalb funktionieren Umlaute
   und Binärdateien.
 - `web/app.js`: Oberfläche (Editor, Tabs, Shell, Dateien, Variablen)
 - `server.py`: statischer HTTPS-Server, erzeugt bei Bedarf ein Zertifikat mit openssl
 
-Getestet mit einem MicroPython-Emulator (Verbinden, Ausführen, `input()`, Fehler, Stopp, REPL,
-Dateien speichern/öffnen/umbenennen/löschen, Ordner, Umlaute/Emoji, große Dateien). Vor dem
-Unterrichtseinsatz bitte einmal mit einem echten Pico ausprobieren.
+Getestet mit einem MicroPython-Emulator als Pico und als ESP32, mit und ohne raw paste mode
+(Verbinden, Ausführen, `input()`, Fehler, Stopp, REPL, Dateien speichern/öffnen/umbenennen/löschen,
+Ordner, Umlaute/Emoji, große Dateien). Vor dem Unterrichtseinsatz bitte einmal mit echten Boards ausprobieren.
 
 ## Lizenzen
 

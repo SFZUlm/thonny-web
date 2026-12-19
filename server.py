@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """
-Pico-IDE – kleiner Webserver für die Schule.
+Thonny-Web – kleiner Webserver für die Schule.
 
-Liefert nur statische Dateien aus dem Ordner "web" aus. Der Pico wird NICHT vom
+Liefert nur statische Dateien aus dem Ordner "web" aus. Das Board wird NICHT vom
 Server angesprochen, sondern vom Browser der Schülerinnen und Schüler (Web Serial).
 
 Web Serial funktioniert nur in einem "sicheren Kontext", also über HTTPS
@@ -93,7 +93,7 @@ def make_cert(cert, key, names):
 
 def main():
     global QUIET
-    ap = argparse.ArgumentParser(description="Pico-IDE Webserver")
+    ap = argparse.ArgumentParser(description="Thonny-Web Webserver")
     ap.add_argument("--host", default="0.0.0.0", help="Adresse (Standard: alle)")
     ap.add_argument("--port", type=int, default=None, help="Port (Standard: 8443, mit --http 8080)")
     ap.add_argument("--http", action="store_true", help="ohne HTTPS ausliefern")
@@ -120,7 +120,7 @@ def main():
         httpd.socket = ctx.wrap_socket(httpd.socket, server_side=True)
         scheme = "https"
 
-    print(f"Pico-IDE läuft: {scheme}://<server-adresse>:{port}/")
+    print(f"Thonny-Web läuft: {scheme}://<server-adresse>:{port}/")
     for n in (a.name or guess_names()):
         print(f"   {scheme}://{n}:{port}/")
     print("Beenden mit Strg+C")
