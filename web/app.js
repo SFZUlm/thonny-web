@@ -359,7 +359,7 @@ function renderVars(vars) {
   }
 }
 
-/* Kurze Hinweise zu häufigen Fehlermeldungen (für Schülerinnen und Schüler) */
+/* Kurze Hinweise zu häufigen Fehlermeldungen (für Einsteiger) */
 function errorHint(err) {
   const last = err.trim().split(/\r?\n/).pop() || '';
   const rules = [

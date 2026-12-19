@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """
-Thonny-Web – kleiner Webserver für die Schule.
+Thonny-Web – kleiner Webserver.
 
 Liefert nur statische Dateien aus dem Ordner "web" aus. Das Board wird NICHT vom
-Server angesprochen, sondern vom Browser der Schülerinnen und Schüler (Web Serial).
+Server angesprochen, sondern vom Browser der Nutzer (Web Serial).
 
 Web Serial funktioniert nur in einem "sicheren Kontext", also über HTTPS
 (oder http://localhost). Darum startet der Server standardmäßig mit HTTPS und

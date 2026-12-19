@@ -1,8 +1,8 @@
 # Thonny-Web – MicroPython im Browser
 
 Eine Web-IDE im Stil von Thonny für **Raspberry Pi Pico, ESP32** und andere MicroPython-Boards. Sie
-läuft zentral auf einem lokalen Server, programmiert wird aber das Board, das **am Rechner der Schülerin
-oder des Schülers** steckt. Die Verbindung läuft über **Web Serial** direkt aus dem Browser. Der Server
+läuft zentral auf einem lokalen Server, programmiert wird aber das Board, das **am eigenen Rechner der
+Nutzerin oder des Nutzers** steckt. Die Verbindung läuft über **Web Serial** direkt aus dem Browser. Der Server
 liefert nur die Webseite aus und sieht das Board nie.
 
 Thonny-Web ist ein eigenständiges Projekt und kein offizieller Teil von [Thonny](https://thonny.org).
@@ -29,7 +29,7 @@ Thonny-Web ist ein eigenständiges Projekt und kein offizieller Teil von [Thonny
 
 Nicht enthalten (im Gegensatz zu Thonny): Debugger, Plotter, Firmware-Installation, lokales Python.
 
-## Voraussetzungen bei den Schülerinnen und Schülern
+## Voraussetzungen auf den Rechnern der Nutzer
 
 - **Google Chrome oder Microsoft Edge** (ab Version 89) unter Windows, macOS, Linux oder ChromeOS.
   Firefox, Safari, iPads und Handys unterstützen Web Serial **nicht**.
@@ -44,12 +44,12 @@ Browser erlauben Web Serial nur auf Seiten mit **HTTPS** oder auf `http://localh
 `http://192.168.x.x` ist der USB-Zugriff gesperrt. Dafür gibt es drei Lösungen:
 
 1. **Selbstsigniertes Zertifikat (Standard von `server.py`)**: Beim ersten Start wird ein Zertifikat
-   erzeugt. Damit der Browser nicht warnt, sollte das Zertifikat (`cert/cert.pem`) auf den Schulrechnern
-   als vertrauenswürdig hinterlegt werden, z. B. über die Geräteverwaltung bzw. IServ oder per
-   Gruppenrichtlinie. Ohne diesen Schritt muss jede Schülerin und jeder Schüler die Warnung
+   erzeugt. Damit der Browser nicht warnt, sollte das Zertifikat (`cert/cert.pem`) auf den Rechnern
+   als vertrauenswürdig hinterlegt werden, z. B. über eine Geräteverwaltung oder per
+   Gruppenrichtlinie. Ohne diesen Schritt muss jede Person die Warnung
    „Verbindung ist nicht privat“ einmal bestätigen. Ob Web Serial danach funktioniert, bitte vorher
    mit einem Rechner testen.
-2. **Echtes Zertifikat**: Hat die Schule einen Domainnamen mit gültigem Zertifikat (z. B. über einen
+2. **Echtes Zertifikat**: Gibt es einen Domainnamen mit gültigem Zertifikat (z. B. über einen
    Reverse-Proxy), kann man es mit `--cert` und `--key` angeben oder die Seite hinter den vorhandenen Proxy hängen.
 3. **Ausnahme im Browser** (praktisch bei verwalteten Schulrechnern): mit der Chrome-/Edge-Richtlinie
    `OverrideSecurityRestrictionsOnInsecureOrigin` und dem Wert `http://<server>:8080`. Einzelne Rechner
@@ -81,7 +81,7 @@ Das Zertifikat landet im Ordner `cert/` und bleibt bei Updates erhalten.
 ### Variante C: beliebiger Webserver
 
 Der Ordner `web/` besteht nur aus statischen Dateien. Man kann ihn auch mit einem vorhandenen
-Webserver ausliefern (nginx, Apache, IServ-Webspace …), solange HTTPS aktiv ist.
+Webserver ausliefern (nginx, Apache, Webspace …), solange HTTPS aktiv ist.
 
 ## Bedienung
 
@@ -134,7 +134,7 @@ Besonderheiten beim ESP32:
 
 Getestet mit einem MicroPython-Emulator als Pico und als ESP32, mit und ohne raw paste mode
 (Verbinden, Ausführen, `input()`, Fehler, Stopp, REPL, Dateien speichern/öffnen/umbenennen/löschen,
-Ordner, Umlaute/Emoji, große Dateien). Vor dem Unterrichtseinsatz bitte einmal mit echten Boards ausprobieren.
+Ordner, Umlaute/Emoji, große Dateien). Vor dem Einsatz bitte einmal mit echten Boards ausprobieren.
 
 ## Lizenzen
 

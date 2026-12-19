@@ -7,5 +7,5 @@ services:
       - "8443:8443"
     volumes:
       - ./cert:/app/cert
-    # IP-Adresse bzw. Name des Schulservers eintragen, unter dem die Schüler die Seite öffnen:
+    # IP-Adresse bzw. Name des Servers eintragen, unter dem die Seite geöffnet wird:
     command: ["--port", "8443", "--name", "192.168.1.82"]
