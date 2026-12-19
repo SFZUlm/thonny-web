@@ -1,6 +1,6 @@
 # Pico-IDE – MicroPython für den Raspberry Pi Pico im Browser
 
-Eine Web-IDE im Stil von Thonny. Sie läuft zentral auf einem Schulserver, programmiert wird aber
+Eine Web-IDE im Stil von Thonny. Sie läuft zentral auf einem lokael Server, programmiert wird aber
 der Pico, der **am Rechner der Schülerin oder des Schülers** steckt. Die Verbindung läuft über
 **Web Serial** direkt aus dem Browser. Der Server liefert nur die Webseite aus und sieht den Pico nie.
 
