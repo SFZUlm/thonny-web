@@ -38,7 +38,21 @@ Nicht enthalten (im Gegensatz zu Thonny): Debugger, Plotter, Firmware-Installati
   ein Programm bzw. Browser-Tab mit dem Board verbunden sein.
 - Unter Linux braucht der Benutzer Zugriff auf die serielle Schnittstelle (Gruppe `dialout`).
 
-## Wichtig: HTTPS
+## Schnellstart ohne Server
+
+Thonny-Web lässt sich auch ganz ohne Server starten:
+
+1. Auf GitHub **Code → Download ZIP** wählen und die ZIP-Datei entpacken.
+2. Im Ordner `web` die Datei **`index.html`** in Chrome oder Edge öffnen (Doppelklick oder ins
+   Browserfenster ziehen).
+
+Für Dateien, die direkt vom eigenen Rechner geöffnet werden (`file://`), erlaubt der Browser Web Serial
+ohne HTTPS. Alles läuft dann lokal und ohne Internetverbindung. Updates muss man in diesem Fall selbst
+herunterladen. Wenn die Datei Chrome oder Edge nicht automatisch öffnet: Rechtsklick → Öffnen mit.
+
+Ein Server lohnt sich, wenn viele Personen Thonny-Web nutzen sollen, ohne es selbst herunterzuladen.
+
+## Wichtig: HTTPS (nur beim Betrieb über einen Server)
 
 Browser erlauben Web Serial nur auf Seiten mit **HTTPS** oder auf `http://localhost`. Über
 `http://192.168.x.x` ist der USB-Zugriff gesperrt. Dafür gibt es drei Lösungen:
