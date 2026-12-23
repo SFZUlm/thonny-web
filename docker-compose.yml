@@ -7,5 +7,7 @@ services:
       - "8443:8443"
     volumes:
       - ./cert:/app/cert
-    # IP-Adresse bzw. Name des Servers eintragen, unter dem die Seite geöffnet wird:
+    # Name(n) und IP-Adresse des Servers eintragen, unter denen die Seite geöffnet wird.
+    # Firefox braucht einen Namen (z. B. thonny-web.lan), mit einer reinen IP verweigert er Web Serial.
+    # Beispiel: ["--port", "8443", "--name", "thonny-web.lan", "--name", "192.168.1.153"]
     command: ["--port", "8443", "--name", "192.168.1.82"]

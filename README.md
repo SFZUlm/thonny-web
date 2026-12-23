@@ -34,7 +34,15 @@ Nicht enthalten (im Gegensatz zu Thonny): Debugger, Plotter, Firmware-Installati
 - **Google Chrome, Microsoft Edge** (ab Version 89) oder **Firefox** (ab Version 151) unter Windows,
   macOS, Linux oder ChromeOS. Safari, iPads und iPhones unterstützen Web Serial **nicht**, Android nur
   eingeschränkt.
-- Firefox zeigt vor der ersten Geräteauswahl einen zusätzlichen Hinweis, der bestätigt werden muss.
+- **Firefox** hat drei Besonderheiten:
+  - Vor der ersten Geräteauswahl erscheint ein zusätzlicher Hinweis, der bestätigt werden muss.
+  - Über eine **IP-Adresse** (z. B. `https://192.168.1.153:8443/`) verweigert Firefox den Zugriff
+    („SitePermsAddons install disallowed when the host is an IP address“). Die Seite muss über einen
+    **Namen** aufgerufen werden, z. B. `https://thonny-web.lan:8443/`. Den Namen im Heimnetz-Router
+    oder in `/etc/hosts` eintragen und beim Server mit `--name` angeben (siehe unten).
+  - Sind Firefox-Unternehmensrichtlinien aktiv (`about:policies` zeigt „Aktiv“, bei Fedora üblich), ist
+    Web Serial gesperrt. Freischalten mit `"DefaultSerialGuardSetting": 3` in
+    `/etc/firefox/policies/policies.json` (Linux), dann Firefox neu starten.
   Unter Linux darf der Browser kein Flatpak ohne Gerätezugriff sein
   (`flatpak override --user --device=all <App-ID>`).
 - MicroPython muss auf dem Board installiert sein (wie bei Thonny).
@@ -100,7 +108,8 @@ eigenes Zertifikat, `--name` mehrfach für mehrere Namen/IPs, `--quiet`.
 
 ### Variante B: Docker
 
-In `docker-compose.yml` die IP bzw. den Namen des Servers eintragen, dann:
+In `docker-compose.yml` den Namen und die IP des Servers eintragen (für Firefox ist ein Name nötig,
+siehe oben), z. B. `"--name", "thonny-web.lan", "--name", "192.168.1.153"`, dann:
 
 ```bash
 docker compose up -d --build
