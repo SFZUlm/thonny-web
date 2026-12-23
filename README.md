@@ -31,8 +31,12 @@ Nicht enthalten (im Gegensatz zu Thonny): Debugger, Plotter, Firmware-Installati
 
 ## Voraussetzungen auf den Rechnern der Nutzer
 
-- **Google Chrome oder Microsoft Edge** (ab Version 89) unter Windows, macOS, Linux oder ChromeOS.
-  Firefox, Safari, iPads und Handys unterstützen Web Serial **nicht**.
+- **Google Chrome, Microsoft Edge** (ab Version 89) oder **Firefox** (ab Version 151) unter Windows,
+  macOS, Linux oder ChromeOS. Safari, iPads und iPhones unterstützen Web Serial **nicht**, Android nur
+  eingeschränkt.
+- Firefox zeigt vor der ersten Geräteauswahl einen zusätzlichen Hinweis, der bestätigt werden muss.
+  Unter Linux darf der Browser kein Flatpak ohne Gerätezugriff sein
+  (`flatpak override --user --device=all <App-ID>`).
 - MicroPython muss auf dem Board installiert sein (wie bei Thonny).
 - Thonny und andere Programme, die das Board verwenden, müssen geschlossen sein. Es darf immer nur
   ein Programm bzw. Browser-Tab mit dem Board verbunden sein.
@@ -43,12 +47,12 @@ Nicht enthalten (im Gegensatz zu Thonny): Debugger, Plotter, Firmware-Installati
 Thonny-Web lässt sich auch ganz ohne Server starten:
 
 1. Auf GitHub **Code → Download ZIP** wählen und die ZIP-Datei entpacken.
-2. Im Ordner `web` die Datei **`index.html`** in Chrome oder Edge öffnen (Doppelklick oder ins
+2. Im Ordner `web` die Datei **`index.html`** in Chrome, Edge oder Firefox öffnen (Doppelklick oder ins
    Browserfenster ziehen).
 
 Für Dateien, die direkt vom eigenen Rechner geöffnet werden (`file://`), erlaubt der Browser Web Serial
 ohne HTTPS. Alles läuft dann lokal und ohne Internetverbindung. Updates muss man in diesem Fall selbst
-herunterladen. Wenn die Datei Chrome oder Edge nicht automatisch öffnet: Rechtsklick → Öffnen mit.
+herunterladen. Wenn die Datei nicht im richtigen Browser aufgeht: Rechtsklick → Öffnen mit.
 
 Ein Server lohnt sich, wenn viele Personen Thonny-Web nutzen sollen, ohne es selbst herunterzuladen.
 
@@ -57,15 +61,27 @@ Ein Server lohnt sich, wenn viele Personen Thonny-Web nutzen sollen, ohne es sel
 Browser erlauben Web Serial nur auf Seiten mit **HTTPS** oder auf `http://localhost`. Über
 `http://192.168.x.x` ist der USB-Zugriff gesperrt. Dafür gibt es drei Lösungen:
 
-1. **Selbstsigniertes Zertifikat (Standard von `server.py`)**: Beim ersten Start wird ein Zertifikat
-   erzeugt. Damit der Browser nicht warnt, sollte das Zertifikat (`cert/cert.pem`) auf den Rechnern
-   als vertrauenswürdig hinterlegt werden, z. B. über eine Geräteverwaltung oder per
-   Gruppenrichtlinie. Ohne diesen Schritt muss jede Person die Warnung
-   „Verbindung ist nicht privat“ einmal bestätigen. Ob Web Serial danach funktioniert, bitte vorher
-   mit einem Rechner testen.
+1. **Eigene Zertifizierungsstelle (Standard von `server.py`)**: Beim ersten Start erzeugt der Server
+   eine kleine lokale Zertifizierungsstelle (`cert/ca.pem`) und damit ein Server-Zertifikat für die
+   angegebenen Namen/IPs. Auf jedem Rechner wird **einmal** das CA-Zertifikat importiert. Es lässt
+   sich direkt vom Server laden: **`https://<server>:8443/thonny-web-ca.crt`**. Die Warnung beim
+   ersten Aufruf dafür einmal bestätigen. Danach ist die Seite ohne Warnung erreichbar.
+   - **Firefox:** `about:preferences#privacy` → Zertifikate anzeigen → Reiter **Zertifizierungsstellen**
+     → Importieren → „Dieser CA vertrauen, um Websites zu identifizieren“. Eine früher angelegte
+     Ausnahme im Reiter **Server** löschen.
+   - **Chrome/Edge unter Windows:** Doppelklick auf die Datei → Zertifikat installieren →
+     „Vertrauenswürdige Stammzertifizierungsstellen“.
+   - **Chrome/Edge unter Linux (Fedora):**
+     `sudo cp thonny-web-ca.crt /etc/pki/ca-trust/source/anchors/ && sudo update-ca-trust`
+     (Debian/Ubuntu: nach `/usr/local/share/ca-certificates/` kopieren, `sudo update-ca-certificates`).
+   - **macOS:** Doppelklick → Schlüsselbundverwaltung → Zertifikat auf „Immer vertrauen“ stellen.
+   - Viele Rechner auf einmal: über eine Geräteverwaltung oder Gruppenrichtlinie verteilen.
+
+   Ändert sich die IP bzw. der Name (`--name`), erzeugt der Server nur das Server-Zertifikat neu. Die
+   CA bleibt gleich, ein neuer Import ist nicht nötig.
 2. **Echtes Zertifikat**: Gibt es einen Domainnamen mit gültigem Zertifikat (z. B. über einen
    Reverse-Proxy), kann man es mit `--cert` und `--key` angeben oder die Seite hinter den vorhandenen Proxy hängen.
-3. **Ausnahme im Browser** (praktisch bei verwalteten Schulrechnern): mit der Chrome-/Edge-Richtlinie
+3. **Ausnahme im Browser** (praktisch bei verwalteten Rechnern): mit der Chrome-/Edge-Richtlinie
    `OverrideSecurityRestrictionsOnInsecureOrigin` und dem Wert `http://<server>:8080`. Einzelne Rechner
    gehen auch über `chrome://flags/#unsafely-treat-insecure-origin-as-secure` (bzw. `edge://flags/…`).
    Dann den Server mit `--http` starten.
@@ -90,7 +106,9 @@ In `docker-compose.yml` die IP bzw. den Namen des Servers eintragen, dann:
 docker compose up -d --build
 ```
 
-Das Zertifikat landet im Ordner `cert/` und bleibt bei Updates erhalten.
+Die Zertifikate landen im Ordner `cert/` und bleiben bei Updates erhalten. Ein Server, der noch ein
+Zertifikat aus einer älteren Version hat, erzeugt beim nächsten Start automatisch die neue CA. Dann
+muss `thonny-web-ca.crt` einmal neu importiert werden.
 
 ### Variante C: beliebiger Webserver
 
@@ -144,7 +162,7 @@ Besonderheiten beim ESP32:
   den „raw paste mode“ mit Flusskontrolle, wie bei Thonny und mpremote. Dateien werden hex-codiert übertragen, deshalb funktionieren Umlaute
   und Binärdateien.
 - `web/app.js`: Oberfläche (Editor, Tabs, Shell, Dateien, Variablen)
-- `server.py`: statischer HTTPS-Server, erzeugt bei Bedarf ein Zertifikat mit openssl
+- `server.py`: statischer HTTPS-Server, erzeugt bei Bedarf eine lokale CA und ein Server-Zertifikat mit openssl
 
 Getestet mit einem MicroPython-Emulator als Pico und als ESP32, mit und ohne raw paste mode
 (Verbinden, Ausführen, `input()`, Fehler, Stopp, REPL, Dateien speichern/öffnen/umbenennen/löschen,

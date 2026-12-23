@@ -654,7 +654,7 @@ function showHelp() {
   </table>
   <p>Doppelklick auf eine Datei im Bereich „Dateien“ öffnet sie im Editor, Rechtsklick zeigt weitere Aktionen.</p>
   <p><b>main.py</b> wird automatisch gestartet, wenn das Board Strom bekommt.</p>
-  <p>Benötigt Chrome oder Edge am Computer. Thonny und andere Programme, die das Board verwenden, vorher schließen.</p>`);
+  <p>Benötigt Chrome, Edge oder Firefox (ab 151) am Computer. Thonny und andere Programme, die das Board verwenden, vorher schließen.</p>`);
 }
 
 $('#btn-new').onclick = newFile;
@@ -743,7 +743,7 @@ window.addEventListener('beforeunload', e => {
   if (!window.isSecureContext) {
     warn.push('Diese Seite ist nicht über HTTPS geöffnet. Der Browser erlaubt den USB-Zugriff auf das Board (Web Serial) nur über HTTPS oder über localhost.');
   } else if (!('serial' in navigator)) {
-    warn.push('Dieser Browser unterstützt kein Web Serial. Bitte Google Chrome oder Microsoft Edge am Computer verwenden (nicht Firefox, Safari oder iPad).');
+    warn.push('Dieser Browser unterstützt kein Web Serial. Bitte Chrome, Edge oder Firefox (ab Version 151) am Computer verwenden. Safari und iPad funktionieren nicht.');
   }
   if (warn.length) { const w = $('#warning'); w.textContent = warn.join(' '); w.classList.remove('hidden'); }
 })();

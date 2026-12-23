@@ -46,6 +46,19 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         self.send_header("Permissions-Policy", "serial=(self)")
         super().end_headers()
 
+    def do_GET(self):
+        # Zertifikat der lokalen CA zum Herunterladen (öffentlich, enthält keinen Schlüssel)
+        if self.path.split("?")[0] == "/thonny-web-ca.crt" and CA_FILE:
+            data = open(CA_FILE, "rb").read()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/x-x509-ca-cert")
+            self.send_header("Content-Disposition", 'attachment; filename="thonny-web-ca.crt"')
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+            return
+        super().do_GET()
+
     def list_directory(self, path):  # keine Verzeichnislisten
         self.send_error(404)
         return None
@@ -56,6 +69,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
 
 
 QUIET = False
+CA_FILE = None
 
 
 def guess_names():
@@ -71,10 +85,41 @@ def guess_names():
     return sorted(names)
 
 
-def make_cert(cert, key, names):
+def _openssl(*args):
+    subprocess.run(["openssl", *args], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+def make_cert(certdir, names):
+    """Lokale Zertifizierungsstelle (CA) + davon unterschriebenes Server-Zertifikat.
+
+    Browser (besonders Firefox) akzeptieren ein Zertifikat nur, wenn es KEIN CA-Zertifikat ist.
+    Darum: ca.pem (einmalig, wird auf den Rechnern als vertrauenswürdig importiert) unterschreibt
+    cert.pem (für die Namen/IPs des Servers). Ändern sich die Namen, wird nur cert.pem neu erzeugt,
+    die CA bleibt – ein erneuter Import ist dann nicht nötig.
+    """
     if not shutil.which("openssl"):
         sys.exit("openssl wurde nicht gefunden. Entweder openssl installieren, ein eigenes "
                  "Zertifikat mit --cert/--key angeben oder --http verwenden.")
+    ca, ca_key = os.path.join(certdir, "ca.pem"), os.path.join(certdir, "ca-key.pem")
+    cert, key = os.path.join(certdir, "cert.pem"), os.path.join(certdir, "key.pem")
+    names_file = os.path.join(certdir, "names.txt")
+    os.makedirs(certdir, exist_ok=True)
+
+    if not (os.path.exists(ca) and os.path.exists(ca_key)):
+        print("Erzeuge lokale Zertifizierungsstelle (cert/ca.pem) …")
+        _openssl("req", "-x509", "-newkey", "rsa:2048", "-sha256", "-nodes", "-days", "3650",
+                 "-keyout", ca_key, "-out", ca, "-subj", "/CN=Thonny-Web lokale CA",
+                 "-addext", "basicConstraints=critical,CA:TRUE",
+                 "-addext", "keyUsage=critical,keyCertSign,cRLSign")
+        for f in (cert, key):          # altes Zertifikat (ohne CA) ersetzen
+            if os.path.exists(f):
+                os.remove(f)
+
+    wanted = "\n".join(names)
+    current = open(names_file).read() if os.path.exists(names_file) else None
+    if os.path.exists(cert) and os.path.exists(key) and current == wanted:
+        return cert, key, ca
+
     san = []
     for n in names:
         try:
@@ -82,13 +127,22 @@ def make_cert(cert, key, names):
             san.append("IP:" + n)
         except ValueError:
             san.append("DNS:" + n)
-    print("Erzeuge selbstsigniertes Zertifikat für:", ", ".join(names))
-    subprocess.run([
-        "openssl", "req", "-x509", "-newkey", "rsa:2048", "-sha256", "-nodes",
-        "-days", "3650", "-keyout", key, "-out", cert,
-        "-subj", "/CN=" + names[0],
-        "-addext", "subjectAltName=" + ",".join(san),
-    ], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    print("Erzeuge Server-Zertifikat für:", ", ".join(names))
+    csr, ext = os.path.join(certdir, "server.csr"), os.path.join(certdir, "server.ext")
+    with open(ext, "w") as f:
+        f.write("basicConstraints=critical,CA:FALSE\n"
+                "keyUsage=critical,digitalSignature,keyEncipherment\n"
+                "extendedKeyUsage=serverAuth\n"
+                "subjectAltName=" + ",".join(san) + "\n")
+    _openssl("req", "-newkey", "rsa:2048", "-nodes", "-keyout", key, "-out", csr,
+             "-subj", "/CN=" + names[0])
+    _openssl("x509", "-req", "-in", csr, "-CA", ca, "-CAkey", ca_key, "-CAcreateserial",
+             "-out", cert, "-days", "825", "-sha256", "-extfile", ext)
+    for f in (csr, ext):
+        os.remove(f)
+    with open(names_file, "w") as f:
+        f.write(wanted)
+    return cert, key, ca
 
 
 def main():
@@ -110,11 +164,15 @@ def main():
 
     scheme = "http"
     if not a.http:
-        cert = a.cert or os.path.join(HERE, "cert", "cert.pem")
-        key = a.key or os.path.join(HERE, "cert", "key.pem")
-        if not a.cert and not (os.path.exists(cert) and os.path.exists(key)):
-            os.makedirs(os.path.dirname(cert), exist_ok=True)
-            make_cert(cert, key, a.name or guess_names())
+        if a.cert:
+            cert, key = a.cert, a.key or a.cert
+        else:
+            names = a.name or guess_names()
+            # Name, unter dem die Seite aufgerufen wird, zuerst (CN)
+            names = sorted(set(names), key=lambda n: (n in ("localhost", "127.0.0.1"), names.index(n)))
+            cert, key, ca = make_cert(os.path.join(HERE, "cert"), names)
+            global CA_FILE
+            CA_FILE = ca
         ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         ctx.load_cert_chain(cert, key)
         httpd.socket = ctx.wrap_socket(httpd.socket, server_side=True)
@@ -123,6 +181,8 @@ def main():
     print(f"Thonny-Web läuft: {scheme}://<server-adresse>:{port}/")
     for n in (a.name or guess_names()):
         print(f"   {scheme}://{n}:{port}/")
+    if CA_FILE:
+        print(f"Zertifikat zum Importieren im Browser: {scheme}://<server-adresse>:{port}/thonny-web-ca.crt")
     print("Beenden mit Strg+C")
     try:
         httpd.serve_forever()
